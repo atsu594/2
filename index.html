@@ -2,24 +2,34 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <title>2人用戦車バトル カスタム版</title>
+  <title>2人用戦車バトル ガチャ版</title>
   <style>
-    body { background: #1a1a1a; color: #fff; text-align: center; font-family: sans-serif; margin: 0; padding: 10px; }
-    .settings { background: #2d3436; padding: 10px; border-radius: 8px; display: inline-block; margin-bottom: 8px; }
-    select, button { font-size: 14px; padding: 6px 12px; margin: 0 5px; border-radius: 4px; border: none; cursor: pointer; }
-    button { background: #00b894; color: #fff; font-weight: bold; }
-    button:hover { background: #00cec9; }
-    .controls { font-size: 13px; color: #b2bec3; margin-bottom: 5px; }
-    canvas { background: #2d3436; border: 4px solid #dfe6e9; display: block; margin: 5px auto; }
+    body { background: #1a1a1a; color: #fff; text-align: center; font-family: sans-serif; margin: 0; padding: 8px; }
+    .panel { background: #2d3436; padding: 8px 12px; border-radius: 8px; display: inline-block; margin-bottom: 6px; line-height: 1.9; }
+    select, button { font-size: 13px; padding: 5px 10px; margin: 0 3px; border-radius: 4px; border: none; cursor: pointer; font-weight: bold; }
+    .btn-gacha-p1 { background: #ff7675; color: #fff; }
+    .btn-gacha-p2 { background: #74b9ff; color: #fff; }
+    .btn-gacha-all { background: #fdcb6e; color: #2d3436; }
+    .btn-start { background: #00b894; color: #fff; }
+    .gacha-box { font-size: 14px; background: #1e272e; padding: 4px 10px; border-radius: 4px; margin: 4px 0; }
+    .controls { font-size: 12px; color: #b2bec3; margin-bottom: 4px; }
+    canvas { background: #2d3436; border: 4px solid #dfe6e9; display: block; margin: 4px auto; }
   </style>
 </head>
 <body>
-  <div class="settings">
+  <div class="panel">
+    <button class="btn-gacha-p1" onclick="rollGacha(1)">赤ガチャを引く</button>
+    <button class="btn-gacha-all" onclick="rollGacha(0)">★2人同時にガチャ★</button>
+    <button class="btn-gacha-p2" onclick="rollGacha(2)">青ガチャを引く</button>
+    <div class="gacha-box">
+      <span style="color:#ff7675">赤機体: <strong id="p1Label">[N] バランス型</strong></span>　｜　
+      <span style="color:#74b9ff">青機体: <strong id="p2Label">[N] バランス型</strong></span>
+    </div>
     ステージ:
     <select id="stageSelect" onchange="resetGame()">
-      <option value="0">1. 標準バランス</option>
-      <option value="1">2. 迷路バトル</option>
-      <option value="2">3. 柱だらけの乱戦</option>
+      <option value="0">1. 要塞クロス</option>
+      <option value="1">2. クランク迷路</option>
+      <option value="2">3. 弾幕バンカー</option>
     </select>
     HP:
     <select id="hpSelect" onchange="resetGame()">
@@ -29,46 +39,98 @@
     </select>
     跳ね返り:
     <select id="bounceSelect" onchange="resetGame()">
-      <option value="0">なし(0回)</option>
+      <option value="0">0回</option>
       <option value="1" selected>1回</option>
-      <option value="3">3回(超跳弾)</option>
+      <option value="3">3回</option>
     </select>
-    <button onclick="resetGame()">リセット / 開始</button>
+    <button class="btn-start" onclick="resetGame()">バトル開始 / リセット</button>
   </div>
 
   <div class="controls">
-    <strong style="color:#ff7675">赤戦車</strong>: WASD移動 / Space発射　｜　
-    <strong style="color:#74b9ff">青戦車</strong>: 矢印移動 / Enter発射　｜　
+    <strong style="color:#ff7675">赤</strong>: WASD移動 / Space発射　｜　
+    <strong style="color:#74b9ff">青</strong>: 矢印移動 / Enter発射　｜　
     アイテム(20秒毎): <span style="color:#55efc4">[+回復]</span> <span style="color:#ffeaa7">[S加速]</span> <span style="color:#a29bfe">[3方向弾]</span>
   </div>
 
-  <canvas id="game" width="760" height="460"></canvas>
+  <canvas id="game" width="760" height="450"></canvas>
 
 <script>
   const canvas = document.getElementById("game");
   const ctx = canvas.getContext("2d");
 
+  const tankSpecs = {
+    balance: { name: "[N] バランス型",     weight: 35, speed: 2.7, rot: 0.05,  bulletSpeed: 5.8, range: 460, cooldown: 32, size: 16, baseTriple: false, gold: false },
+    speed:   { name: "[R] スピード型",     weight: 25, speed: 3.9, rot: 0.072, bulletSpeed: 6.8, range: 260, cooldown: 22, size: 14, baseTriple: false, gold: false },
+    sniper:  { name: "[R] スナイパー型",   weight: 22, speed: 1.9, rot: 0.038, bulletSpeed: 8.8, range: 850, cooldown: 45, size: 18, baseTriple: false, gold: false },
+    shotgun: { name: "[SR] ショットガン型", weight: 12, speed: 2.6, rot: 0.05,  bulletSpeed: 6.2, range: 230, cooldown: 36, size: 17, baseTriple: true,  gold: false },
+    ssr:     { name: "[SSR] 黄金の重戦車",  weight: 6,  speed: 3.5, rot: 0.065, bulletSpeed: 8.2, range: 700, cooldown: 20, size: 18, baseTriple: false, gold: true  }
+  };
+
+  let p1CurrentType = "balance";
+  let p2CurrentType = "balance";
+
+  function pickRandomType() {
+    const keys = Object.keys(tankSpecs);
+    const total = keys.reduce((sum, k) => sum + tankSpecs[k].weight, 0);
+    let r = Math.random() * total;
+    for (let k of keys) {
+      if (r < tankSpecs[k].weight) return k;
+      r -= tankSpecs[k].weight;
+    }
+    return "balance";
+  }
+
+  function rollGacha(target) {
+    let count = 0;
+    const interval = setInterval(() => {
+      if (target === 1 || target === 0) {
+        p1CurrentType = pickRandomType();
+        document.getElementById("p1Label").textContent = tankSpecs[p1CurrentType].name;
+      }
+      if (target === 2 || target === 0) {
+        p2CurrentType = pickRandomType();
+        document.getElementById("p2Label").textContent = tankSpecs[p2CurrentType].name;
+      }
+      count++;
+      if (count >= 12) {
+        clearInterval(interval);
+        resetGame();
+      }
+    }, 55);
+  }
+
   const stages = [
     [
-      { x: 180, y: 70, w: 30, h: 110 }, { x: 180, y: 280, w: 30, h: 110 },
-      { x: 550, y: 70, w: 30, h: 110 }, { x: 550, y: 280, w: 30, h: 110 },
-      { x: 355, y: 170, w: 50, h: 120 },
-      { x: 365, y: 40, w: 30, h: 50 },  { x: 365, y: 370, w: 30, h: 50 }
+      { x: 365, y: 115, w: 30, h: 220 }, { x: 270, y: 210, w: 220, h: 30 },
+      { x: 140, y: 60,  w: 30, h: 110 }, { x: 140, y: 280, w: 30, h: 110 },
+      { x: 590, y: 60,  w: 30, h: 110 }, { x: 590, y: 280, w: 30, h: 110 },
+      { x: 240, y: 40,  w: 60, h: 25 },  { x: 460, y: 385, w: 60, h: 25 }
     ],
     [
-      { x: 150, y: 0, w: 25, h: 280 },   { x: 300, y: 180, w: 25, h: 280 },
-      { x: 440, y: 0, w: 25, h: 280 },   { x: 590, y: 180, w: 25, h: 280 }
+      { x: 130, y: 0,   w: 25, h: 245 }, { x: 130, y: 325, w: 25, h: 125 },
+      { x: 255, y: 125, w: 25, h: 325 }, { x: 380, y: 0,   w: 25, h: 195 },
+      { x: 380, y: 265, w: 25, h: 185 }, { x: 505, y: 0,   w: 25, h: 325 },
+      { x: 630, y: 205, w: 25, h: 245 }, { x: 630, y: 0,   w: 25, h: 125 }
     ],
     [
-      { x: 160, y: 90, w: 45, h: 45 },  { x: 160, y: 210, w: 45, h: 45 }, { x: 160, y: 330, w: 45, h: 45 },
-      { x: 355, y: 90, w: 45, h: 45 },  { x: 355, y: 210, w: 45, h: 45 }, { x: 355, y: 330, w: 45, h: 45 },
-      { x: 550, y: 90, w: 45, h: 45 },  { x: 550, y: 210, w: 45, h: 45 }, { x: 550, y: 330, w: 45, h: 45 }
+      { x: 140, y: 75,  w: 35, h: 70 },  { x: 140, y: 305, w: 35, h: 70 },
+      { x: 240, y: 180, w: 40, h: 90 },  { x: 360, y: 55,  w: 40, h: 80 },
+      { x: 360, y: 315, w: 40, h: 80 },  { x: 480, y: 180, w: 40, h: 90 },
+      { x: 585, y: 75,  w: 35, h: 70 },  { x: 585, y: 305, w: 35, h: 70 },
+      { x: 365, y: 210, w: 30, h: 30 }
     ]
   ];
 
   let walls = [], p1, p2, bullets = [], items = [], keys = {};
-  let gameOver = false, winner = "", maxHp = 5, maxBounces = 1;
-  let itemTimer = 0;
+  let gameOver = false, winner = "", maxHp = 5, maxBounces = 1, itemTimer = 0;
+
+  function createTank(x, y, angle, color, typeKey) {
+    const spec = tankSpecs[typeKey];
+    return {
+      x, y, angle, color, type: typeKey, spec: spec,
+      hp: maxHp, cooldown: 0, speedTimer: 0, tripleTimer: 0
+    };
+  }
 
   function resetGame() {
     const stageIdx = parseInt(document.getElementById("stageSelect").value);
@@ -76,8 +138,8 @@
     maxBounces = parseInt(document.getElementById("bounceSelect").value);
     walls = stages[stageIdx];
 
-    p1 = { x: 60, y: 230, angle: 0, color: "#ff7675", hp: maxHp, cooldown: 0, speedTimer: 0, tripleTimer: 0 };
-    p2 = { x: 700, y: 230, angle: Math.PI, color: "#74b9ff", hp: maxHp, cooldown: 0, speedTimer: 0, tripleTimer: 0 };
+    p1 = createTank(55, 225, 0, "#ff7675", p1CurrentType);
+    p2 = createTank(705, 225, Math.PI, "#74b9ff", p2CurrentType);
     bullets = [];
     items = [];
     itemTimer = 1200;
@@ -97,12 +159,13 @@
     let distX = cx - testX, distY = cy - testY;
     return (distX * distX + distY * distY) <= (cr * cr);
   }
+
   function spawnItem() {
     const types = ["heal", "speed", "triple"];
     const type = types[Math.floor(Math.random() * types.length)];
-    for (let attempt = 0; attempt < 30; attempt++) {
-      let ix = 80 + Math.random() * (canvas.width - 160);
-      let iy = 60 + Math.random() * (canvas.height - 120);
+    for (let attempt = 0; attempt < 40; attempt++) {
+      let ix = 60 + Math.random() * (canvas.width - 120);
+      let iy = 50 + Math.random() * (canvas.height - 100);
       let hitWall = walls.some(w => rectCircleCollide(w.x, w.y, w.w, w.h, ix, iy, 22));
       if (!hitWall) {
         items.push({ x: ix, y: iy, type: type });
@@ -120,12 +183,16 @@
   function fireBullet(tank, owner, angleOffset) {
     let a = tank.angle + angleOffset;
     bullets.push({
-      x: tank.x + Math.cos(a) * 24,
-      y: tank.y + Math.sin(a) * 24,
-      dx: Math.cos(a) * 5.8,
-      dy: Math.sin(a) * 5.8,
+      x: tank.x + Math.cos(a) * (tank.spec.size + 8),
+      y: tank.y + Math.sin(a) * (tank.spec.size + 8),
+      dx: Math.cos(a) * tank.spec.bulletSpeed,
+      dy: Math.sin(a) * tank.spec.bulletSpeed,
+      speed: tank.spec.bulletSpeed,
+      traveled: 0,
+      maxRange: tank.spec.range,
       bounces: maxBounces,
-      owner: owner
+      owner: owner,
+      gold: tank.spec.gold
     });
   }
 
@@ -133,23 +200,24 @@
     if (tank.speedTimer > 0) tank.speedTimer--;
     if (tank.tripleTimer > 0) tank.tripleTimer--;
 
-    let rotSpeed = tank.speedTimer > 0 ? 0.065 : 0.05;
+    let rotSpeed = tank.spec.rot * (tank.speedTimer > 0 ? 1.3 : 1.0);
     if (keys[left]) tank.angle -= rotSpeed;
     if (keys[right]) tank.angle += rotSpeed;
 
-    let mult = tank.speedTimer > 0 ? 1.5 : 1.0;
+    let mult = tank.speedTimer > 0 ? 1.45 : 1.0;
     let speed = 0;
-    if (keys[forward]) speed = 2.8 * mult;
-    if (keys[backward]) speed = -2.0 * mult;
+    if (keys[forward]) speed = tank.spec.speed * mult;
+    if (keys[backward]) speed = -tank.spec.speed * 0.75 * mult;
 
-    let nx = Math.max(20, Math.min(canvas.width - 20, tank.x + Math.cos(tank.angle) * speed));
-    let ny = Math.max(20, Math.min(canvas.height - 20, tank.y + Math.sin(tank.angle) * speed));
+    let r = tank.spec.size;
+    let nx = Math.max(r + 4, Math.min(canvas.width - r - 4, tank.x + Math.cos(tank.angle) * speed));
+    let ny = Math.max(r + 4, Math.min(canvas.height - r - 4, tank.y + Math.sin(tank.angle) * speed));
 
-    let hitWall = walls.some(w => rectCircleCollide(w.x, w.y, w.w, w.h, nx, ny, 16));
+    let hitWall = walls.some(w => rectCircleCollide(w.x, w.y, w.w, w.h, nx, ny, r));
     if (!hitWall) { tank.x = nx; tank.y = ny; }
 
     for (let i = items.length - 1; i >= 0; i--) {
-      if (Math.hypot(tank.x - items[i].x, tank.y - items[i].y) < 28) {
+      if (Math.hypot(tank.x - items[i].x, tank.y - items[i].y) < r + 14) {
         applyItem(tank, items[i].type);
         items.splice(i, 1);
       }
@@ -158,11 +226,11 @@
     if (tank.cooldown > 0) tank.cooldown--;
     if (keys[shootKey] && tank.cooldown === 0) {
       fireBullet(tank, owner, 0);
-      if (tank.tripleTimer > 0) {
+      if (tank.spec.baseTriple || tank.tripleTimer > 0) {
         fireBullet(tank, owner, -0.22);
         fireBullet(tank, owner, 0.22);
       }
-      tank.cooldown = 32;
+      tank.cooldown = tank.spec.cooldown;
     }
   }
 
@@ -170,16 +238,32 @@
     ctx.save();
     ctx.translate(tank.x, tank.y);
     ctx.rotate(tank.angle);
+    let s = tank.spec.size;
+
     if (tank.speedTimer > 0 || tank.tripleTimer > 0) {
       ctx.strokeStyle = tank.tripleTimer > 0 ? "#a29bfe" : "#ffeaa7";
       ctx.lineWidth = 3;
-      ctx.strokeRect(-19, -16, 38, 32);
+      ctx.strokeRect(-s - 3, -s, s * 2 + 6, s * 2);
     }
-    ctx.fillStyle = tank.color;
-    ctx.fillRect(-16, -13, 32, 26);
+
+    ctx.fillStyle = tank.spec.gold ? "#fdcb6e" : tank.color;
+    ctx.fillRect(-s, -s + 3, s * 2, (s - 3) * 2);
+    if (tank.spec.gold) {
+      ctx.strokeStyle = tank.color;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(-s, -s + 3, s * 2, (s - 3) * 2);
+    }
+
     ctx.fillStyle = "#dfe6e9";
-    ctx.fillRect(0, -4, 24, 8);
-    ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    if (tank.type === "sniper" || tank.type === "ssr") {
+      ctx.fillRect(0, -3, s + 14, 6);
+    } else if (tank.type === "speed" || tank.type === "shotgun") {
+      ctx.fillRect(0, -5, s + 5, 10);
+    } else {
+      ctx.fillRect(0, -4, s + 8, 8);
+    }
+
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.55, 0, Math.PI * 2);
     ctx.fillStyle = "#2d3436"; ctx.fill();
     ctx.restore();
   }
@@ -198,6 +282,12 @@
       for (let i = bullets.length - 1; i >= 0; i--) {
         let b = bullets[i];
         b.x += b.dx; b.y += b.dy;
+        b.traveled += b.speed;
+
+        if (b.traveled >= b.maxRange) {
+          bullets.splice(i, 1);
+          continue;
+        }
 
         if (b.x < 5 || b.x > canvas.width - 5) {
           if (b.bounces > 0) { b.dx *= -1; b.bounces--; } else { bullets.splice(i, 1); continue; }
@@ -222,12 +312,12 @@
         }
         if (removed) continue;
 
-        if (b.owner !== "p1" && Math.hypot(b.x - p1.x, b.y - p1.y) < 18) {
+        if (b.owner !== "p1" && Math.hypot(b.x - p1.x, b.y - p1.y) < p1.spec.size + 2) {
           p1.hp--; bullets.splice(i, 1);
           if (p1.hp <= 0) { gameOver = true; winner = "青戦車の勝利！"; }
           continue;
         }
-        if (b.owner !== "p2" && Math.hypot(b.x - p2.x, b.y - p2.y) < 18) {
+        if (b.owner !== "p2" && Math.hypot(b.x - p2.x, b.y - p2.y) < p2.spec.size + 2) {
           p2.hp--; bullets.splice(i, 1);
           if (p2.hp <= 0) { gameOver = true; winner = "赤戦車の勝利！"; }
           continue;
@@ -255,9 +345,9 @@
     drawTank(p1);
     drawTank(p2);
 
-    ctx.fillStyle = "#ffeaa7";
     bullets.forEach(b => {
-      ctx.beginPath(); ctx.arc(b.x, b.y, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = b.gold ? "#fdcb6e" : "#ffeaa7";
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.gold ? 6 : 5, 0, Math.PI * 2); ctx.fill();
     });
 
     ctx.font = "18px sans-serif";
@@ -276,7 +366,7 @@
       ctx.textAlign = "center";
       ctx.fillText(winner, canvas.width / 2, canvas.height / 2);
       ctx.font = "18px sans-serif";
-      ctx.fillText("上の「リセット / 開始」ボタンで再戦できます", canvas.width / 2, canvas.height / 2 + 40);
+      ctx.fillText("上のガチャや「バトル開始」ボタンで再戦できます", canvas.width / 2, canvas.height / 2 + 40);
       ctx.textAlign = "start";
     }
 
