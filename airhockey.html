@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>2人用エアホッケー</title>
+  <style>
+    body { background: #111; color: #fff; text-align: center; font-family: sans-serif; margin: 0; padding: 10px; }
+    .top-bar { background: #222; padding: 8px 14px; border-radius: 8px; display: inline-block; margin-bottom: 6px; font-size: 13px; border: 1px solid #444; }
+    select, button { font-size: 13px; padding: 5px 10px; margin: 0 4px; border-radius: 4px; border: none; cursor: pointer; font-weight: bold; }
+    .btn-start { background: #00b894; color: #fff; }
+    .btn-home { background: #636e72; color: #fff; }
+    .controls { font-size: 12px; color: #b2bec3; margin-bottom: 5px; }
+    canvas { background: #0d131a; border: 5px solid #00cec9; border-radius: 16px; display: block; margin: 5px auto; box-shadow: 0 0 15px rgba(0, 206, 201, 0.4); }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    勝利ポイント:
+    <select id="winScoreSelect" onchange="resetGame()">
+      <option value="5" selected>5点先取</option>
+      <option value="7">7点先取</option>
+      <option value="10">10点先取</option>
+    </select>
+    モード:
+    <select id="modeSelect" onchange="resetGame()">
+      <option value="normal">通常モード (1個)</option>
+      <option value="fever">フィーバーモード (15秒毎に分裂!)</option>
+    </select>
+    <button class="btn-start" onclick="resetGame()">リセット / 開始</button>
+    <button class="btn-home" onclick="location.href='index.html'">ホーム画面へ戻る</button>
+  </div>
+
+  <div class="controls">
+    <strong style="color:#ff7675">赤(左)</strong>: WASD移動 / Spaceスマッシュ　｜　
+    <strong style="color:#74b9ff">青(右)</strong>: 矢印移動 / Enterスマッシュ
+  </div>
+
+  <canvas id="game" width="760" height="440"></canvas>
+
+<script>
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+
+  let saveData = JSON.parse(localStorage.getItem("tankBattleSaveV2")) || {
+    p1Coin: 100, p2Coin: 100,
+    p1Owned: ["balance"], p2Owned: ["balance"],
+    p1Selected: "balance", p2Selected: "balance"
+  };
+
+  let p1, p2, pucks = [], keys = {}, gameOver = false, winner = "", winScore = 5, mode = "normal", feverTimer = 0;
+  const goalHeight = 155;
+
+  function createPuck(x, y, dirX, dirY) {
+    return { x, y, r: 14, dx: dirX, dy: dirY, smash: false };
+  }
+
+  function spawnCenterPuck(dir) {
+    pucks = [createPuck(canvas.width / 2, canvas.height / 2, dir * 5.2, (Math.random() * 4 - 2))];
+    feverTimer = 900; // 15秒
+  }
+
+  function resetGame() {
+    winScore = parseInt(document.getElementById("winScoreSelect").value);
+    mode = document.getElementById("modeSelect").value;
+
+    p1 = { x: 90, y: canvas.height / 2, r: 25, color: "#ff7675", score: 0, smashTimer: 0 };
+    p2 = { x: canvas.width - 90, y: canvas.height / 2, r: 25, color: "#74b9ff", score: 0, smashTimer: 0 };
+    spawnCenterPuck(Math.random() < 0.5 ? 1 : -1);
+    gameOver = false;
+    winner = "";
+  }
+
+  document.addEventListener("keydown", e => {
+    keys[e.code] = true;
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+    if (e.code === "Space" && p1.smashTimer === 0) p1.smashTimer = 15;
+    if (e.code === "Enter" && p2.smashTimer === 0) p2.smashTimer = 15;
+  });
+  document.addEventListener("keyup", e => keys[e.code] = false);
+  function movePaddle(p, up, down, left, right, minX, maxX) {
+    if (p.smashTimer > 0) p.smashTimer--;
+    let spd = 5.8;
+    if (keys[up]) p.y -= spd;
+    if (keys[down]) p.y += spd;
+    if (keys[left]) p.x -= spd;
+    if (keys[right]) p.x += spd;
+
+    p.x = Math.max(minX + p.r, Math.min(maxX - p.r, p.x));
+    p.y = Math.max(p.r + 6, Math.min(canvas.height - p.r - 6, p.y));
+  }
+
+  function checkPaddleHit(p, pk) {
+    let dist = Math.hypot(pk.x - p.x, pk.y - p.y);
+    if (dist < pk.r + p.r) {
+      let angle = Math.atan2(pk.y - p.y, pk.x - p.x);
+      let isSmash = p.smashTimer > 0;
+      let power = isSmash ? 12.0 : 7.8;
+      pk.dx = Math.cos(angle) * power;
+      pk.dy = Math.sin(angle) * power;
+      pk.smash = isSmash;
+
+      let overlap = (pk.r + p.r) - dist + 2;
+      pk.x += Math.cos(angle) * overlap;
+      pk.y += Math.sin(angle) * overlap;
+    }
+  }
+
+  function update() {
+    if (!gameOver) {
+      movePaddle(p1, "KeyW", "KeyS", "KeyA", "KeyD", 0, canvas.width / 2);
+      movePaddle(p2, "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", canvas.width / 2, canvas.width);
+
+      // フィーバーモード：15秒ごとにパックが分裂
+      if (mode === "fever" && pucks.length < 4) {
+        feverTimer--;
+        if (feverTimer <= 0) {
+          let base = pucks[0];
+          pucks.push(createPuck(base.x, base.y, -base.dx, -base.dy + 2));
+          feverTimer = 900;
+        }
+      }
+
+      let goalTop = (canvas.height - goalHeight) / 2;
+      let goalBottom = (canvas.height + goalHeight) / 2;
+
+      for (let i = pucks.length - 1; i >= 0; i--) {
+        let pk = pucks[i];
+        pk.x += pk.dx;
+        pk.y += pk.dy;
+        pk.dx *= 0.997;
+        pk.dy *= 0.997;
+
+        if (pk.y - pk.r < 0) { pk.y = pk.r; pk.dy *= -1; }
+        if (pk.y + pk.r > canvas.height) { pk.y = canvas.height - pk.r; pk.dy *= -1; }
+
+        // 左ゴール（青の得点）
+        if (pk.x - pk.r < 0) {
+          if (pk.y > goalTop && pk.y < goalBottom) {
+            p2.score++;
+            pucks.splice(i, 1);
+            if (p2.score >= winScore) {
+              gameOver = true;
+              winner = "青の勝利！ (+100G獲得)";
+              saveData.p2Coin += 100;
+              localStorage.setItem("tankBattleSaveV2", JSON.stringify(saveData));
+              break;
+            } else if (pucks.length === 0) {
+              spawnCenterPuck(-1);
+              break;
+            }
+            continue;
+          } else {
+            pk.x = pk.r; pk.dx *= -1;
+          }
+        }
+
+        // 右ゴール（赤の得点）
+        if (pk.x + pk.r > canvas.width) {
+          if (pk.y > goalTop && pk.y < goalBottom) {
+            p1.score++;
+            pucks.splice(i, 1);
+            if (p1.score >= winScore) {
+              gameOver = true;
+              winner = "赤の勝利！ (+100G獲得)";
+              saveData.p1Coin += 100;
+              localStorage.setItem("tankBattleSaveV2", JSON.stringify(saveData));
+              break;
+            } else if (pucks.length === 0) {
+              spawnCenterPuck(1);
+              break;
+            }
+            continue;
+          } else {
+            pk.x = canvas.width - pk.r; pk.dx *= -1;
+          }
+        }
+
+        checkPaddleHit(p1, pk);
+        checkPaddleHit(p2, pk);
+      }
+    }
+
+    // 描画処理
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // エアホッケー台のネオンライン
+    ctx.strokeStyle = "rgba(0, 206, 201, 0.25)";
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(canvas.width / 2, 0); ctx.lineTo(canvas.width / 2, canvas.height); ctx.stroke();
+    ctx.beginPath(); ctx.arc(canvas.width / 2, canvas.height / 2, 65, 0, Math.PI * 2); ctx.stroke();
+
+    // ゴールスロット
+    let goalTop = (canvas.height - goalHeight) / 2;
+    ctx.fillStyle = "rgba(255, 118, 117, 0.45)";
+    ctx.fillRect(0, goalTop, 10, goalHeight);
+    ctx.fillStyle = "rgba(116, 185, 255, 0.45)";
+    ctx.fillRect(canvas.width - 10, goalTop, 10, goalHeight);
+
+    // スコア＆フィーバー表示
+    ctx.font = "bold 52px sans-serif";
+    ctx.fillStyle = "rgba(255,255,255,0.18)";
+    ctx.textAlign = "center";
+    ctx.fillText(p1.score + "   -   " + p2.score, canvas.width / 2, 68);
+    if (mode === "fever" && !gameOver) {
+      ctx.font = "14px sans-serif";
+      ctx.fillStyle = "#ffeaa7";
+      ctx.fillText("次のパック分裂まで: " + Math.ceil(feverTimer / 60) + "秒", canvas.width / 2, 24);
+    }
+    ctx.textAlign = "start";
+
+    // マレット描画
+    [p1, p2].forEach(p => {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+      if (p.smashTimer > 0) {
+        ctx.strokeStyle = "#ffeaa7";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * 0.42, 0, Math.PI * 2);
+      ctx.fillStyle = "#111";
+      ctx.fill();
+    });
+
+    // パック描画
+    pucks.forEach(pk => {
+      ctx.beginPath();
+      ctx.arc(pk.x, pk.y, pk.r, 0, Math.PI * 2);
+      ctx.fillStyle = pk.smash ? "#fdcb6e" : "#00cec9";
+      ctx.fill();
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    });
+
+    if (gameOver) {
+      ctx.fillStyle = "rgba(0,0,0,0.72)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.font = "bold 40px sans-serif";
+      ctx.fillStyle = "#fff";
+      ctx.textAlign = "center";
+      ctx.fillText(winner, canvas.width / 2, canvas.height / 2);
+      ctx.font = "18px sans-serif";
+      ctx.fillText("上の「リセット / 開始」で再戦、またはホーム画面へ戻れます", canvas.width / 2, canvas.height / 2 + 42);
+      ctx.textAlign = "start";
+    }
+
+    requestAnimationFrame(update);
+  }
+
+  resetGame();
+  update();
+</script>
+</body>
+</html>
