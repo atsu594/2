@@ -2,44 +2,87 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <title>2人用戦車バトル</title>
+  <title>2人用戦車バトル カスタム版</title>
   <style>
-    body { background: #1a1a1a; color: #fff; text-align: center; font-family: sans-serif; margin: 0; padding: 15px; }
-    canvas { background: #2d3436; border: 4px solid #dfe6e9; display: block; margin: 10px auto; }
-    .controls { font-size: 14px; color: #b2bec3; margin-bottom: 5px; }
-    button { font-size: 18px; padding: 10px 24px; cursor: pointer; display: none; margin: 10px auto; background: #00b894; color: #fff; border: none; border-radius: 5px; }
+    body { background: #1a1a1a; color: #fff; text-align: center; font-family: sans-serif; margin: 0; padding: 10px; }
+    .settings { background: #2d3436; padding: 10px; border-radius: 8px; display: inline-block; margin-bottom: 8px; }
+    select, button { font-size: 14px; padding: 6px 12px; margin: 0 5px; border-radius: 4px; border: none; cursor: pointer; }
+    button { background: #00b894; color: #fff; font-weight: bold; }
+    button:hover { background: #00cec9; }
+    .controls { font-size: 13px; color: #b2bec3; margin-bottom: 5px; }
+    canvas { background: #2d3436; border: 4px solid #dfe6e9; display: block; margin: 5px auto; }
   </style>
 </head>
 <body>
+  <div class="settings">
+    ステージ:
+    <select id="stageSelect" onchange="resetGame()">
+      <option value="0">1. 標準バランス</option>
+      <option value="1">2. 迷路バトル</option>
+      <option value="2">3. 柱だらけの乱戦</option>
+    </select>
+    HP:
+    <select id="hpSelect" onchange="resetGame()">
+      <option value="3">3</option>
+      <option value="5" selected>5</option>
+      <option value="10">10</option>
+    </select>
+    跳ね返り:
+    <select id="bounceSelect" onchange="resetGame()">
+      <option value="0">なし(0回)</option>
+      <option value="1" selected>1回</option>
+      <option value="3">3回(超跳弾)</option>
+    </select>
+    <button onclick="resetGame()">リセット / 開始</button>
+  </div>
+
   <div class="controls">
     <strong style="color:#ff7675">赤戦車</strong>: WASD移動 / Space発射　｜　
-    <strong style="color:#74b9ff">青戦車</strong>: 矢印キー移動 / Enter発射（3点先取）
+    <strong style="color:#74b9ff">青戦車</strong>: 矢印移動 / Enter発射　｜　
+    アイテム(20秒毎): <span style="color:#55efc4">[+回復]</span> <span style="color:#ffeaa7">[S加速]</span> <span style="color:#a29bfe">[3方向弾]</span>
   </div>
-  <canvas id="game" width="700" height="450"></canvas>
-  <button id="restart" onclick="resetGame()">もう一戦する</button>
+
+  <canvas id="game" width="760" height="460"></canvas>
 
 <script>
   const canvas = document.getElementById("game");
   const ctx = canvas.getContext("2d");
-  const restartBtn = document.getElementById("restart");
 
-  const walls = [
-    { x: 180, y: 90, w: 30, h: 110 },
-    { x: 180, y: 250, w: 30, h: 110 },
-    { x: 490, y: 90, w: 30, h: 110 },
-    { x: 490, y: 250, w: 30, h: 110 },
-    { x: 325, y: 175, w: 50, h: 100 }
+  const stages = [
+    [
+      { x: 180, y: 70, w: 30, h: 110 }, { x: 180, y: 280, w: 30, h: 110 },
+      { x: 550, y: 70, w: 30, h: 110 }, { x: 550, y: 280, w: 30, h: 110 },
+      { x: 355, y: 170, w: 50, h: 120 },
+      { x: 365, y: 40, w: 30, h: 50 },  { x: 365, y: 370, w: 30, h: 50 }
+    ],
+    [
+      { x: 150, y: 0, w: 25, h: 280 },   { x: 300, y: 180, w: 25, h: 280 },
+      { x: 440, y: 0, w: 25, h: 280 },   { x: 590, y: 180, w: 25, h: 280 }
+    ],
+    [
+      { x: 160, y: 90, w: 45, h: 45 },  { x: 160, y: 210, w: 45, h: 45 }, { x: 160, y: 330, w: 45, h: 45 },
+      { x: 355, y: 90, w: 45, h: 45 },  { x: 355, y: 210, w: 45, h: 45 }, { x: 355, y: 330, w: 45, h: 45 },
+      { x: 550, y: 90, w: 45, h: 45 },  { x: 550, y: 210, w: 45, h: 45 }, { x: 550, y: 330, w: 45, h: 45 }
+    ]
   ];
 
-  let p1, p2, bullets, keys = {}, gameOver = false, winner = "";
+  let walls = [], p1, p2, bullets = [], items = [], keys = {};
+  let gameOver = false, winner = "", maxHp = 5, maxBounces = 1;
+  let itemTimer = 0;
 
   function resetGame() {
-    p1 = { x: 80, y: 225, angle: 0, color: "#ff7675", hp: 3, cooldown: 0 };
-    p2 = { x: 620, y: 225, angle: Math.PI, color: "#74b9ff", hp: 3, cooldown: 0 };
+    const stageIdx = parseInt(document.getElementById("stageSelect").value);
+    maxHp = parseInt(document.getElementById("hpSelect").value);
+    maxBounces = parseInt(document.getElementById("bounceSelect").value);
+    walls = stages[stageIdx];
+
+    p1 = { x: 60, y: 230, angle: 0, color: "#ff7675", hp: maxHp, cooldown: 0, speedTimer: 0, tripleTimer: 0 };
+    p2 = { x: 700, y: 230, angle: Math.PI, color: "#74b9ff", hp: maxHp, cooldown: 0, speedTimer: 0, tripleTimer: 0 };
     bullets = [];
+    items = [];
+    itemTimer = 1200;
     gameOver = false;
     winner = "";
-    restartBtn.style.display = "none";
   }
 
   document.addEventListener("keydown", e => {
@@ -54,35 +97,72 @@
     let distX = cx - testX, distY = cy - testY;
     return (distX * distX + distY * distY) <= (cr * cr);
   }
+  function spawnItem() {
+    const types = ["heal", "speed", "triple"];
+    const type = types[Math.floor(Math.random() * types.length)];
+    for (let attempt = 0; attempt < 30; attempt++) {
+      let ix = 80 + Math.random() * (canvas.width - 160);
+      let iy = 60 + Math.random() * (canvas.height - 120);
+      let hitWall = walls.some(w => rectCircleCollide(w.x, w.y, w.w, w.h, ix, iy, 22));
+      if (!hitWall) {
+        items.push({ x: ix, y: iy, type: type });
+        break;
+      }
+    }
+  }
+
+  function applyItem(tank, type) {
+    if (type === "heal") tank.hp = Math.min(maxHp, tank.hp + 1);
+    if (type === "speed") tank.speedTimer = 600;
+    if (type === "triple") tank.tripleTimer = 600;
+  }
+
+  function fireBullet(tank, owner, angleOffset) {
+    let a = tank.angle + angleOffset;
+    bullets.push({
+      x: tank.x + Math.cos(a) * 24,
+      y: tank.y + Math.sin(a) * 24,
+      dx: Math.cos(a) * 5.8,
+      dy: Math.sin(a) * 5.8,
+      bounces: maxBounces,
+      owner: owner
+    });
+  }
 
   function moveTank(tank, forward, backward, left, right, shootKey, owner) {
-    if (keys[left]) tank.angle -= 0.05;
-    if (keys[right]) tank.angle += 0.05;
+    if (tank.speedTimer > 0) tank.speedTimer--;
+    if (tank.tripleTimer > 0) tank.tripleTimer--;
 
+    let rotSpeed = tank.speedTimer > 0 ? 0.065 : 0.05;
+    if (keys[left]) tank.angle -= rotSpeed;
+    if (keys[right]) tank.angle += rotSpeed;
+
+    let mult = tank.speedTimer > 0 ? 1.5 : 1.0;
     let speed = 0;
-    if (keys[forward]) speed = 2.8;
-    if (keys[backward]) speed = -2.0;
+    if (keys[forward]) speed = 2.8 * mult;
+    if (keys[backward]) speed = -2.0 * mult;
 
-    let nx = tank.x + Math.cos(tank.angle) * speed;
-    let ny = tank.y + Math.sin(tank.angle) * speed;
-
-    nx = Math.max(20, Math.min(canvas.width - 20, nx));
-    ny = Math.max(20, Math.min(canvas.height - 20, ny));
+    let nx = Math.max(20, Math.min(canvas.width - 20, tank.x + Math.cos(tank.angle) * speed));
+    let ny = Math.max(20, Math.min(canvas.height - 20, tank.y + Math.sin(tank.angle) * speed));
 
     let hitWall = walls.some(w => rectCircleCollide(w.x, w.y, w.w, w.h, nx, ny, 16));
     if (!hitWall) { tank.x = nx; tank.y = ny; }
 
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (Math.hypot(tank.x - items[i].x, tank.y - items[i].y) < 28) {
+        applyItem(tank, items[i].type);
+        items.splice(i, 1);
+      }
+    }
+
     if (tank.cooldown > 0) tank.cooldown--;
     if (keys[shootKey] && tank.cooldown === 0) {
-      bullets.push({
-        x: tank.x + Math.cos(tank.angle) * 24,
-        y: tank.y + Math.sin(tank.angle) * 24,
-        dx: Math.cos(tank.angle) * 5.5,
-        dy: Math.sin(tank.angle) * 5.5,
-        bounces: 1,
-        owner: owner
-      });
-      tank.cooldown = 35;
+      fireBullet(tank, owner, 0);
+      if (tank.tripleTimer > 0) {
+        fireBullet(tank, owner, -0.22);
+        fireBullet(tank, owner, 0.22);
+      }
+      tank.cooldown = 32;
     }
   }
 
@@ -90,26 +170,34 @@
     ctx.save();
     ctx.translate(tank.x, tank.y);
     ctx.rotate(tank.angle);
+    if (tank.speedTimer > 0 || tank.tripleTimer > 0) {
+      ctx.strokeStyle = tank.tripleTimer > 0 ? "#a29bfe" : "#ffeaa7";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(-19, -16, 38, 32);
+    }
     ctx.fillStyle = tank.color;
     ctx.fillRect(-16, -13, 32, 26);
     ctx.fillStyle = "#dfe6e9";
     ctx.fillRect(0, -4, 24, 8);
-    ctx.beginPath();
-    ctx.arc(0, 0, 9, 0, Math.PI * 2);
-    ctx.fillStyle = "#2d3436";
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fillStyle = "#2d3436"; ctx.fill();
     ctx.restore();
   }
 
   function update() {
     if (!gameOver) {
+      itemTimer--;
+      if (itemTimer <= 0) {
+        spawnItem();
+        itemTimer = 1200;
+      }
+
       moveTank(p1, "KeyW", "KeyS", "KeyA", "KeyD", "Space", "p1");
       moveTank(p2, "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", "p2");
 
       for (let i = bullets.length - 1; i >= 0; i--) {
         let b = bullets[i];
-        b.x += b.dx;
-        b.y += b.dy;
+        b.x += b.dx; b.y += b.dy;
 
         if (b.x < 5 || b.x > canvas.width - 5) {
           if (b.bounces > 0) { b.dx *= -1; b.bounces--; } else { bullets.splice(i, 1); continue; }
@@ -118,30 +206,30 @@
           if (b.bounces > 0) { b.dy *= -1; b.bounces--; } else { bullets.splice(i, 1); continue; }
         }
 
-        let hitW = false;
+        let removed = false;
         for (let w of walls) {
           if (rectCircleCollide(w.x, w.y, w.w, w.h, b.x, b.y, 5)) {
-            hitW = true;
             if (b.bounces > 0) {
               let prevX = b.x - b.dx;
               if (prevX < w.x || prevX > w.x + w.w) b.dx *= -1; else b.dy *= -1;
               b.bounces--;
             } else {
               bullets.splice(i, 1);
+              removed = true;
             }
             break;
           }
         }
-        if (hitW && b.bounces < 0) continue;
+        if (removed) continue;
 
         if (b.owner !== "p1" && Math.hypot(b.x - p1.x, b.y - p1.y) < 18) {
           p1.hp--; bullets.splice(i, 1);
-          if (p1.hp <= 0) { gameOver = true; winner = "青戦車の勝利！"; restartBtn.style.display = "block"; }
+          if (p1.hp <= 0) { gameOver = true; winner = "青戦車の勝利！"; }
           continue;
         }
         if (b.owner !== "p2" && Math.hypot(b.x - p2.x, b.y - p2.y) < 18) {
           p2.hp--; bullets.splice(i, 1);
-          if (p2.hp <= 0) { gameOver = true; winner = "赤戦車の勝利！"; restartBtn.style.display = "block"; }
+          if (p2.hp <= 0) { gameOver = true; winner = "赤戦車の勝利！"; }
           continue;
         }
       }
@@ -152,6 +240,18 @@
     ctx.fillStyle = "#636e72";
     walls.forEach(w => ctx.fillRect(w.x, w.y, w.w, w.h));
 
+    items.forEach(it => {
+      ctx.beginPath();
+      ctx.arc(it.x, it.y, 14, 0, Math.PI * 2);
+      ctx.fillStyle = it.type === "heal" ? "#55efc4" : (it.type === "speed" ? "#ffeaa7" : "#a29bfe");
+      ctx.fill();
+      ctx.fillStyle = "#2d3436";
+      ctx.font = "bold 16px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(it.type === "heal" ? "+" : (it.type === "speed" ? "S" : "3"), it.x, it.y + 6);
+      ctx.textAlign = "start";
+    });
+
     drawTank(p1);
     drawTank(p2);
 
@@ -160,17 +260,23 @@
       ctx.beginPath(); ctx.arc(b.x, b.y, 5, 0, Math.PI * 2); ctx.fill();
     });
 
-    ctx.font = "20px sans-serif";
-    ctx.fillStyle = "#ff7675"; ctx.fillText("赤 HP: " + "■".repeat(p1.hp), 20, 30);
-    ctx.fillStyle = "#74b9ff"; ctx.fillText("青 HP: " + "■".repeat(p2.hp), 560, 30);
+    ctx.font = "18px sans-serif";
+    ctx.fillStyle = "#ff7675"; ctx.fillText("赤 HP: " + "■".repeat(p1.hp), 15, 28);
+    ctx.fillStyle = "#74b9ff"; ctx.fillText("青 HP: " + "■".repeat(p2.hp), 560, 28);
+    ctx.fillStyle = "#dfe6e9";
+    ctx.textAlign = "center";
+    ctx.fillText("次のアイテムまで: " + Math.ceil(itemTimer / 60) + "秒", canvas.width / 2, 28);
+    ctx.textAlign = "start";
 
     if (gameOver) {
-      ctx.fillStyle = "rgba(0,0,0,0.6)";
+      ctx.fillStyle = "rgba(0,0,0,0.65)";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.font = "42px sans-serif";
+      ctx.font = "44px sans-serif";
       ctx.fillStyle = "#fff";
       ctx.textAlign = "center";
       ctx.fillText(winner, canvas.width / 2, canvas.height / 2);
+      ctx.font = "18px sans-serif";
+      ctx.fillText("上の「リセット / 開始」ボタンで再戦できます", canvas.width / 2, canvas.height / 2 + 40);
       ctx.textAlign = "start";
     }
 
