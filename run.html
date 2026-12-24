@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>2P 妨害サバイバルラン</title>
+  <style>
+    body { background: #1a1a1a; color: #fff; text-align: center; font-family: sans-serif; margin: 0; padding: 10px; }
+    .top-bar { background: #2d3436; padding: 8px 14px; border-radius: 8px; display: inline-block; margin-bottom: 6px; font-size: 13px; }
+    select, button { font-size: 13px; padding: 5px 10px; margin: 0 4px; border-radius: 4px; border: none; cursor: pointer; font-weight: bold; }
+    .btn-start { background: #00b894; color: #fff; }
+    .btn-home { background: #636e72; color: #fff; }
+    .controls { font-size: 13px; color: #b2bec3; margin-bottom: 5px; }
+    canvas { background: #1e272e; border: 4px solid #dfe6e9; border-radius: 10px; display: block; margin: 5px auto; }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    初期スピード:
+    <select id="speedSelect" onchange="resetGame()">
+      <option value="5.5">標準</option>
+      <option value="7.5">ハイスピード</option>
+    </select>
+    <button class="btn-start" onclick="resetGame()">スタート / リセット</button>
+    <button class="btn-home" onclick="location.href='index.html'">ホーム画面へ戻る</button>
+  </div>
+
+  <div class="controls">
+    <strong style="color:#ff7675">赤 (上)</strong>: <strong>Wキー</strong>で2段ジャンプ ／ <strong>Space</strong>で妨害攻撃！　｜　
+    <strong style="color:#74b9ff">青 (下)</strong>: <strong>↑キー</strong>で2段ジャンプ ／ <strong>Enter</strong>で妨害攻撃！
+  </div>
+
+  <canvas id="game" width="780" height="440"></canvas>
+
+<script>
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+
+  let saveData = JSON.parse(localStorage.getItem("tankBattleSaveV2")) || {
+    p1Coin: 100, p2Coin: 100,
+    p1Owned: ["balance"], p2Owned: ["balance"],
+    p1Selected: "balance", p2Selected: "balance"
+  };
+
+  let p1, p2, baseSpeed = 5.5, gameOver = false, winner = "";
+
+  function createRunner(groundY, color) {
+    return {
+      groundY: groundY,
+      x: 110, y: groundY,
+      vy: 0, jumps: 0,
+      dist: 0,
+      gauge: 0, // 100で妨害発動可能
+      obstacles: [],
+      spawnTimer: 60,
+      turboTimer: 0,
+      smokeTimer: 0,
+      alertText: "", alertTimer: 0,
+      dead: false,
+      color: color
+    };
+  }
+
+  function resetGame() {
+    baseSpeed = parseFloat(document.getElementById("speedSelect").value);
+    p1 = createRunner(195, "#ff7675");
+    p2 = createRunner(415, "#74b9ff");
+    gameOver = false;
+    winner = "";
+  }
+
+  function jump(p) {
+    if (!gameOver && !p.dead && p.jumps < 2) {
+      p.vy = -10.5;
+      p.jumps++;
+    }
+  }
+
+  function attackOpponent(attacker, target) {
+    if (gameOver || attacker.dead || target.dead || attacker.gauge < 100) return;
+    attacker.gauge = 0;
+
+    const attacks = ["rock", "turbo", "smoke"];
+    const type = attacks[Math.floor(Math.random() * attacks.length)];
+
+    if (type === "rock") {
+      // 相手の目の前に巨大岩を投下
+      target.obstacles.push({ x: canvas.width + 40, w: 42, h: 48, yOffset: 0, isTrap: true });
+      target.alertText = "妨害：巨大岩接近！";
+    } else if (type === "turbo") {
+      // 相手のスピードを5秒間暴走させる
+      target.turboTimer = 300;
+      target.alertText = "妨害：スピード暴走！";
+    } else if (type === "smoke") {
+      // 相手の視界を5秒間煙幕で隠す
+      target.smokeTimer = 300;
+      target.alertText = "妨害：目隠しスモーク！";
+    }
+    target.alertTimer = 120;
+  }
+
+  document.addEventListener("keydown", e => {
+    if (["ArrowUp", "ArrowDown", "Space", "Enter"].includes(e.code)) e.preventDefault();
+    if (e.code === "KeyW") jump(p1);
+    if (e.code === "ArrowUp") jump(p2);
+    if (e.code === "Space") attackOpponent(p1, p2);
+    if (e.code === "Enter") attackOpponent(p2, p1);
+  });
+
+  function updateRunner(p, opponent) {
+    if (p.dead) return;
+
+    if (p.turboTimer > 0) p.turboTimer--;
+    if (p.smokeTimer > 0) p.smokeTimer--;
+    if (p.alertTimer > 0) p.alertTimer--;
+
+    // 距離に応じて少しずつ加速＋妨害暴走補正
+    let currentSpeed = (baseSpeed + p.dist * 0.002) * (p.turboTimer > 0 ? 1.55 : 1.0);
+    p.dist += currentSpeed * 0.15;
+
+    // 妨害ゲージ自動蓄積（走るほど溜まる）
+    if (p.gauge < 100) {
+      p.gauge = Math.min(100, p.gauge + 0.25);
+    }
+
+    // ジャンプ物理演算
+    p.vy += 0.58;
+    p.y += p.vy;
+    if (p.y >= p.groundY) {
+      p.y = p.groundY;
+      p.vy = 0;
+      p.jumps = 0;
+    }
+
+    // 障害物の自動生成
+    p.spawnTimer--;
+    if (p.spawnTimer <= 0) {
+      let isHigh = Math.random() < 0.35; // 空中を飛ぶ鳥 or 地面の障害物
+      p.obstacles.push({
+        x: canvas.width + 20,
+        w: isHigh ? 34 : 26 + Math.random() * 14,
+        h: isHigh ? 24 : 30 + Math.random() * 18,
+        yOffset: isHigh ? -45 : 0,
+        isTrap: false
+      });
+      p.spawnTimer = Math.max(42, Math.round(95 - p.dist * 0.02 + Math.random() * 35));
+    }
+
+    // 障害物移動＆当たり判定
+    for (let i = p.obstacles.length - 1; i >= 0; i--) {
+      let ob = p.obstacles[i];
+      ob.x -= currentSpeed;
+
+      let obTop = p.groundY - ob.h + ob.yOffset;
+      let obBottom = p.groundY + ob.yOffset;
+
+      // 当たり判定（ランナーは幅24, 高さ34）
+      if (p.x + 10 > ob.x && p.x - 10 < ob.x + ob.w &&
+          p.y > obTop + 4 && p.y - 30 < obBottom - 4) {
+        p.dead = true;
+        gameOver = true;
+        if (p === p1) {
+          winner = `青の勝利！ (${Math.floor(p2.dist)}m 走破 / +100G)`;
+          saveData.p2Coin += 100;
+        } else {
+          winner = `赤の勝利！ (${Math.floor(p1.dist)}m 走破 / +100G)`;
+          saveData.p1Coin += 100;
+        }
+        localStorage.setItem("tankBattleSaveV2", JSON.stringify(saveData));
+        break;
+      }
+
+      if (ob.x + ob.w < 0) {
+        p.obstacles.splice(i, 1);
+      }
+    }
+  }
+
+  function drawRunnerLane(p, laneTop, name, attackKeyLabel) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, laneTop, canvas.width, 220);
+    ctx.clip();
+
+    // 地面
+    ctx.fillStyle = "#2d3436";
+    ctx.fillRect(0, p.groundY, canvas.width, 30);
+
+    // 走る床のライン演出
+    ctx.strokeStyle = "rgba(255,255,255,0.2)";
+    ctx.lineWidth = 2;
+    let offset = (p.dist * 6) % 40;
+    for (let gx = -offset; gx < canvas.width; gx += 40) {
+      ctx.beginPath(); ctx.moveTo(gx, p.groundY + 8); ctx.lineTo(gx + 15, p.groundY + 8); ctx.stroke();
+    }
+
+    // 障害物描画
+    p.obstacles.forEach(ob => {
+      ctx.fillStyle = ob.isTrap ? "#fdcb6e" : (ob.yOffset < 0 ? "#a29bfe" : "#636e72");
+      ctx.fillRect(ob.x, p.groundY - ob.h + ob.yOffset, ob.w, ob.h);
+      if (ob.isTrap) {
+        ctx.strokeStyle = "#d63031";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(ob.x, p.groundY - ob.h + ob.yOffset, ob.w, ob.h);
+      }
+    });
+
+    // ランナー本体描画
+    ctx.fillStyle = p.dead ? "#636e72" : p.color;
+    ctx.fillRect(p.x - 12, p.y - 34, 24, 34);
+    // 目（進行方向）
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(p.x + 2, p.y - 28, 6, 6);
+
+    // 目隠しスモーク妨害の描画
+    if (p.smokeTimer > 0 && !gameOver) {
+      ctx.fillStyle = "rgba(45, 52, 54, 0.96)";
+      ctx.fillRect(180, laneTop, 360, 220);
+      ctx.fillStyle = "#dfe6e9";
+      ctx.font = "bold 22px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("☁ 煙幕妨害中！ ☁", 360, laneTop + 115);
+      ctx.textAlign = "start";
+    }
+
+    // 距離＆妨害ゲージUI
+    ctx.font = "bold 18px sans-serif";
+    ctx.fillStyle = p.color;
+    ctx.fillText(`${name}: ${Math.floor(p.dist)} m`, 18, laneTop + 30);
+
+    // 妨害ゲージバー
+    ctx.fillStyle = "#444";
+    ctx.fillRect(180, laneTop + 14, 180, 18);
+    ctx.fillStyle = p.gauge >= 100 ? "#ffeaa7" : "#00b894";
+    ctx.fillRect(180, laneTop + 14, 180 * (p.gauge / 100), 18);
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(180, laneTop + 14, 180, 18);
+
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillStyle = p.gauge >= 100 ? "#ffeaa7" : "#fff";
+    ctx.fillText(p.gauge >= 100 ? `★ [${attackKeyLabel}]で妨害発動！ ★` : `妨害ゲージ: ${Math.floor(p.gauge)}%`, 372, laneTop + 28);
+
+    // 妨害を受けた時の警告メッセージ
+    if (p.alertTimer > 0) {
+      ctx.fillStyle = "#ff7675";
+      ctx.font = "bold 16px sans-serif";
+      ctx.fillText(p.alertText, 18, laneTop + 58);
+    }
+
+    ctx.restore();
+  }
+
+  function update() {
+    if (!gameOver) {
+      updateRunner(p1, p2);
+      updateRunner(p2, p1);
+    }
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    drawRunnerLane(p1, 0, "赤ランナー", "Space");
+    drawRunnerLane(p2, 220, "青ランナー", "Enter");
+
+    // 上下分割ライン
+    ctx.fillStyle = "#636e72";
+    ctx.fillRect(0, 218, canvas.width, 4);
+
+    if (gameOver) {
+      ctx.fillStyle = "rgba(0,0,0,0.72)";
+      ctx.fillRect(80, 155, canvas.width - 160, 130);
+      ctx.font = "bold 30px sans-serif";
+      ctx.fillStyle = "#ffeaa7";
+      ctx.textAlign = "center";
+      ctx.fillText(winner, canvas.width / 2, 208);
+      ctx.font = "16px sans-serif";
+      ctx.fillStyle = "#fff";
+      ctx.fillText("上の「スタート / リセット」で再戦、またはホーム画面へ戻れます", canvas.width / 2, 248);
+      ctx.textAlign = "start";
+    }
+
+    requestAnimationFrame(update);
+  }
+
+  resetGame();
+  update();
+</script>
+</body>
+</html>
+
