@@ -8,12 +8,12 @@
     h1 { color: #ffeaa7; font-size: 30px; letter-spacing: 2px; margin-bottom: 10px; }
     .coin-bar { background: #2d3436; display: inline-block; padding: 10px 24px; border-radius: 10px; border: 2px solid #636e72; margin-bottom: 24px; font-size: 16px; }
     .coin { color: #ffeaa7; font-weight: bold; font-size: 20px; }
-    .game-list { display: flex; justify-content: center; flex-wrap: wrap; gap: 20px; max-width: 800px; margin: 0 auto; }
-    .game-card { background: #2d3436; border: 2px solid #636e72; border-radius: 12px; width: 320px; padding: 20px; transition: 0.2s; }
+    .game-list { display: flex; justify-content: center; flex-wrap: wrap; gap: 18px; max-width: 1020px; margin: 0 auto; }
+    .game-card { background: #2d3436; border: 2px solid #636e72; border-radius: 12px; width: 290px; padding: 18px; transition: 0.2s; }
     .game-card:hover { border-color: #ffeaa7; transform: translateY(-4px); }
-    .game-title { font-size: 22px; font-weight: bold; margin-bottom: 10px; }
+    .game-title { font-size: 21px; font-weight: bold; margin-bottom: 10px; }
     .game-desc { font-size: 13px; color: #b2bec3; line-height: 1.6; margin-bottom: 18px; height: 65px; }
-    .btn-play { background: #00b894; color: #fff; font-size: 16px; font-weight: bold; padding: 12px 28px; border: none; border-radius: 6px; cursor: pointer; width: 100%; }
+    .btn-play { background: #00b894; color: #fff; font-size: 15px; font-weight: bold; padding: 12px 24px; border: none; border-radius: 6px; cursor: pointer; width: 100%; }
     .btn-play:hover { background: #00cec9; }
   </style>
 </head>
@@ -22,7 +22,7 @@
   <div class="coin-bar">
     <strong style="color:#ff7675">赤コイン:</strong> <span class="coin" id="p1Coin">100</span> G　　｜　　
     <strong style="color:#74b9ff">青コイン:</strong> <span class="coin" id="p2Coin">100</span> G
-    <div style="font-size:12px; color:#b2bec3; margin-top:4px;">※どちらのゲームで勝っても +100G 獲得！（戦車ガチャと共通）</div>
+    <div style="font-size:12px; color:#b2bec3; margin-top:4px;">※どのゲームで勝っても +100G 獲得！（戦車ガチャと共通）</div>
   </div>
 
   <div class="game-list">
@@ -40,6 +40,14 @@
         ゲーセン定番の高速打ち合いバトル！スマッシュ強打や、途中でパックが分裂するフィーバーモードも搭載！
       </div>
       <button class="btn-play" onclick="location.href='airhockey.html'">エアホッケーで遊ぶ</button>
+    </div>
+
+    <div class="game-card">
+      <div class="game-title" style="color:#fdcb6e;">3. 崖っぷちチキンレース</div>
+      <div class="game-desc">
+        猛スピードで崖に向かって走り、ブレーキでギリギリ手前に止めろ！途中から目隠しされるブラインドモードも搭載！
+      </div>
+      <button class="btn-play" onclick="location.href='chicken.html'">チキンレースで遊ぶ</button>
     </div>
   </div>
 
