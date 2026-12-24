@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>2P 崖っぷちチキンレース</title>
+  <style>
+    body { background: #1a1a1a; color: #fff; text-align: center; font-family: sans-serif; margin: 0; padding: 10px; }
+    .top-bar { background: #2d3436; padding: 8px 14px; border-radius: 8px; display: inline-block; margin-bottom: 6px; font-size: 13px; }
+    select, button { font-size: 13px; padding: 5px 10px; margin: 0 4px; border-radius: 4px; border: none; cursor: pointer; font-weight: bold; }
+    .btn-start { background: #00b894; color: #fff; }
+    .btn-home { background: #636e72; color: #fff; }
+    .controls { font-size: 13px; color: #b2bec3; margin-bottom: 5px; }
+    canvas { background: #2d3436; border: 4px solid #dfe6e9; border-radius: 10px; display: block; margin: 5px auto; }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    勝利条件:
+    <select id="winCountSelect" onchange="resetMatch()">
+      <option value="1">1本勝負</option>
+      <option value="3" selected>3本先取</option>
+      <option value="5">5本先取</option>
+    </select>
+    ルール:
+    <select id="modeSelect" onchange="resetMatch()">
+      <option value="normal">1. 通常モード</option>
+      <option value="blind">2. ブラインド (途中から目隠し!)</option>
+      <option value="turbo">3. 超加速ターボ</option>
+    </select>
+    <button class="btn-start" onclick="nextRound()">次のラウンドへ</button>
+    <button class="btn-home" onclick="location.href='index.html'">ホーム画面へ戻る</button>
+  </div>
+
+  <div class="controls">
+    <strong style="color:#ff7675">赤マシン (上)</strong>: <strong>Spaceキー</strong> でブレーキ！　　｜　　
+    <strong style="color:#74b9ff">青マシン (下)</strong>: <strong>Enterキー</strong> でブレーキ！
+  </div>
+
+  <canvas id="game" width="780" height="420"></canvas>
+
+<script>
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+
+  let saveData = JSON.parse(localStorage.getItem("tankBattleSaveV2")) || {
+    p1Coin: 100, p2Coin: 100,
+    p1Owned: ["balance"], p2Owned: ["balance"],
+    p1Selected: "balance", p2Selected: "balance"
+  };
+
+  const cliffX = 680; // 崖のライン位置
+  let p1, p2, p1Wins = 0, p2Wins = 0, winTarget = 3, mode = "normal";
+  let state = "countdown"; // countdown, racing, result, matchOver
+  let countTimer = 180, roundMessage = "", subMessage = "";
+
+  function resetMatch() {
+    winTarget = parseInt(document.getElementById("winCountSelect").value);
+    mode = document.getElementById("modeSelect").value;
+    p1Wins = 0;
+    p2Wins = 0;
+    nextRound();
+  }
+
+  function nextRound() {
+    if (state === "matchOver") {
+      p1Wins = 0;
+      p2Wins = 0;
+    }
+    let baseSpeed = 5.5 + Math.random() * 2.5;
+    p1 = { x: 50, y: 120, speed: baseSpeed, braking: false, stopped: false, fallen: false, dist: 0, color: "#ff7675" };
+    p2 = { x: 50, y: 290, speed: baseSpeed, braking: false, stopped: false, fallen: false, dist: 0, color: "#74b9ff" };
+    state = "countdown";
+    countTimer = 150; // 2.5秒カウントダウン
+    roundMessage = "";
+    subMessage = "";
+  }
+
+  document.addEventListener("keydown", e => {
+    if (["Space", "Enter"].includes(e.code)) e.preventDefault();
+    if (state === "racing") {
+      if (e.code === "Space" && !p1.braking && !p1.fallen) p1.braking = true;
+      if (e.code === "Enter" && !p2.braking && !p2.fallen) p2.braking = true;
+    } else if (state === "result" && e.code === "Space") {
+      nextRound();
+    }
+  });
+  function updateCar(car) {
+    if (car.stopped || car.fallen) return;
+
+    if (mode === "turbo" && !car.braking) {
+      car.speed += 0.12;
+    }
+
+    if (car.braking) {
+      car.speed *= 0.90; // ブレーキ減速
+      if (car.speed < 0.15) {
+        car.speed = 0;
+        car.stopped = true;
+        car.dist = Math.max(0, cliffX - (car.x + 25)); // 車体先端から崖までの距離
+      }
+    }
+
+    car.x += car.speed;
+
+    // 崖オーバー判定（車体の先端がcliffXを超えたら落下）
+    if (car.x + 25 > cliffX) {
+      car.fallen = true;
+      car.speed = 0;
+    }
+  }
+
+  function judgeRound() {
+    state = "result";
+    if (p1.fallen && p2.fallen) {
+      roundMessage = "両者転落！引き分け！";
+      subMessage = "「次のラウンドへ」または Spaceキー で再挑戦";
+    } else if (p1.fallen) {
+      p2Wins++;
+      roundMessage = "赤が転落！ 青の1本！";
+      subMessage = `青の記録: 崖まで残り ${p2.dist.toFixed(1)} m`;
+    } else if (p2.fallen) {
+      p1Wins++;
+      roundMessage = "青が転落！ 赤の1本！";
+      subMessage = `赤の記録: 崖まで残り ${p1.dist.toFixed(1)} m`;
+    } else {
+      if (Math.abs(p1.dist - p2.dist) < 0.1) {
+        roundMessage = "奇跡の同着！引き分け！";
+        subMessage = `両者とも 残り ${p1.dist.toFixed(1)} m`;
+      } else if (p1.dist < p2.dist) {
+        p1Wins++;
+        roundMessage = "赤の1本！（よりギリギリ！）";
+        subMessage = `赤: 残り ${p1.dist.toFixed(1)} m  vs  青: 残り ${p2.dist.toFixed(1)} m`;
+      } else {
+        p2Wins++;
+        roundMessage = "青の1本！（よりギリギリ！）";
+        subMessage = `赤: 残り ${p1.dist.toFixed(1)} m  vs  青: 残り ${p2.dist.toFixed(1)} m`;
+      }
+    }
+
+    if (p1Wins >= winTarget) {
+      state = "matchOver";
+      roundMessage = "★ 赤の完全勝利！ (+100G獲得) ★";
+      saveData.p1Coin += 100;
+      localStorage.setItem("tankBattleSaveV2", JSON.stringify(saveData));
+    } else if (p2Wins >= winTarget) {
+      state = "matchOver";
+      roundMessage = "★ 青の完全勝利！ (+100G獲得) ★";
+      saveData.p2Coin += 100;
+      localStorage.setItem("tankBattleSaveV2", JSON.stringify(saveData));
+    }
+  }
+
+  function drawCar(car, label) {
+    ctx.save();
+    if (car.fallen) {
+      ctx.translate(cliffX + 35, car.y + 40);
+      ctx.rotate(1.1);
+    } else {
+      ctx.translate(car.x, car.y);
+    }
+
+    // 車体
+    ctx.fillStyle = car.color;
+    ctx.fillRect(-25, -16, 50, 32);
+    // フロントガラス
+    ctx.fillStyle = "#dfe6e9";
+    ctx.fillRect(6, -12, 12, 24);
+    // ブレーキランプ点灯
+    if (car.braking) {
+      ctx.fillStyle = "#ff0000";
+      ctx.fillRect(-28, -14, 5, 10);
+      ctx.fillRect(-28, 4, 5, 10);
+    }
+
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 13px sans-serif";
+    ctx.fillText(label, -18, 4);
+    ctx.restore();
+  }
+
+  function update() {
+    if (state === "countdown") {
+      countTimer--;
+      if (countTimer <= 0) state = "racing";
+    } else if (state === "racing") {
+      updateCar(p1);
+      updateCar(p2);
+      if ((p1.stopped || p1.fallen) && (p2.stopped || p2.fallen)) {
+        judgeRound();
+      }
+    }
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 道路のセンターライン
+    ctx.strokeStyle = "rgba(255,255,255,0.2)";
+    ctx.setLineDash([15, 15]);
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(0, 210); ctx.lineTo(cliffX, 210); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 距離メモリ
+    ctx.fillStyle = "rgba(255,255,255,0.3)";
+    ctx.font = "12px sans-serif";
+    for (let d = 100; d <= 500; d += 100) {
+      ctx.fillText(d + "m", cliffX - d, 20);
+      ctx.fillRect(cliffX - d, 25, 1, canvas.height - 35);
+    }
+
+    // 崖（奈落の底）
+    ctx.fillStyle = "#111";
+    ctx.fillRect(cliffX, 0, canvas.width - cliffX, canvas.height);
+    ctx.fillStyle = "#d63031";
+    ctx.fillRect(cliffX - 4, 0, 8, canvas.height);
+    ctx.fillStyle = "#ff7675";
+    ctx.font = "bold 16px sans-serif";
+    ctx.fillText("崖", cliffX + 12, 215);
+
+    drawCar(p1, "RED");
+    drawCar(p2, "BLUE");
+
+    // ブラインドモードの目隠しカーテン（決着がついたら開く）
+    if (mode === "blind" && (state === "racing" || state === "countdown")) {
+      ctx.fillStyle = "#1e272e";
+      ctx.fillRect(360, 0, canvas.width - 360, canvas.height);
+      ctx.strokeStyle = "#fdcb6e";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(360, 2, canvas.width - 364, canvas.height - 4);
+      ctx.fillStyle = "#fdcb6e";
+      ctx.font = "bold 26px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("？ ブラインドゾーン ？", 570, 200);
+      ctx.font = "15px sans-serif";
+      ctx.fillText("感覚だけで崖の手前で止めろ！", 570, 230);
+      ctx.textAlign = "start";
+    }
+
+    // 上部スコア表示
+    ctx.font = "bold 20px sans-serif";
+    ctx.fillStyle = "#ff7675"; ctx.fillText(`赤: ${p1Wins}勝`, 20, 32);
+    ctx.fillStyle = "#74b9ff"; ctx.fillText(`青: ${p2Wins}勝`, 120, 32);
+    ctx.fillStyle = "#dfe6e9"; ctx.fillText(`(${winTarget}本先取)`, 210, 32);
+
+    // カウントダウン・結果表示
+    if (state === "countdown") {
+      ctx.fillStyle = "rgba(0,0,0,0.5)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.font = "bold 60px sans-serif";
+      ctx.fillStyle = "#ffeaa7";
+      ctx.textAlign = "center";
+      ctx.fillText(Math.ceil(countTimer / 50), canvas.width / 2, canvas.height / 2 + 20);
+      ctx.textAlign = "start";
+    } else if (state === "result" || state === "matchOver") {
+      ctx.fillStyle = "rgba(0,0,0,0.68)";
+      ctx.fillRect(100, 145, canvas.width - 200, 130);
+      ctx.font = "bold 30px sans-serif";
+      ctx.fillStyle = "#ffeaa7";
+      ctx.textAlign = "center";
+      ctx.fillText(roundMessage, canvas.width / 2, 195);
+      ctx.font = "18px sans-serif";
+      ctx.fillStyle = "#fff";
+      ctx.fillText(subMessage, canvas.width / 2, 232);
+      ctx.font = "13px sans-serif";
+      ctx.fillStyle = "#b2bec3";
+      ctx.fillText("上の「次のラウンドへ」ボタン、または Spaceキー で続行", canvas.width / 2, 260);
+      ctx.textAlign = "start";
+    }
+
+    requestAnimationFrame(update);
+  }
+
+  resetMatch();
+  update();
+</script>
+</body>
+</html>
